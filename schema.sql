@@ -38,10 +38,14 @@ create table public.visits (
   notes text,
   follow_up_date date,
   follow_up_notes text,
+  follow_up_completed boolean not null default false,
   location_lat double precision,
   location_lng double precision,
   status text default 'completed' -- 'completed', 'approved', 'rejected'
 );
+
+-- Safe migration for databases created before follow-up completion tracking.
+alter table public.visits add column if not exists follow_up_completed boolean not null default false;
 
 -- Visit Products (Samples/Promo)
 create table public.visit_products (

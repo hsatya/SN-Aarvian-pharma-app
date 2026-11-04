@@ -1,1 +1,1 @@
-export const API_BASE_URL = 'http://10.43.235.2:8080';
+export const API_BASE_URL = 'https://sn-aarvian-pharma-app.onrender.com';

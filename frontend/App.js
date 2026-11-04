@@ -14,6 +14,8 @@ import TourPlanScreen from './src/screens/TourPlanScreen';
 import LogVisitScreen from './src/screens/LogVisitScreen';
 import LoginScreen from './src/screens/LoginScreen';
 import AdminDashboardScreen from './src/screens/AdminDashboardScreen';
+import FollowUpsScreen from './src/screens/FollowUpsScreen';
+import DailyReportScreen from './src/screens/DailyReportScreen';
 
 const Tab = createBottomTabNavigator();
 
@@ -32,6 +34,10 @@ function MrTabNavigator() {
             iconName = focused ? 'calendar' : 'calendar-outline';
           } else if (route.name === 'Log Visit') {
             iconName = focused ? 'checkmark-circle' : 'checkmark-circle-outline';
+          } else if (route.name === 'Follow-ups') {
+            iconName = focused ? 'notifications' : 'notifications-outline';
+          } else if (route.name === 'Daily Report') {
+            iconName = focused ? 'document-text' : 'document-text-outline';
           }
           return <Ionicons name={iconName} size={size} color={color} />;
         },
@@ -56,6 +62,8 @@ function MrTabNavigator() {
       <Tab.Screen name="Add Doctor" component={AddDoctorScreen} />
       <Tab.Screen name="Tour Plan" component={TourPlanScreen} />
       <Tab.Screen name="Log Visit" component={LogVisitScreen} />
+      <Tab.Screen name="Follow-ups" component={FollowUpsScreen} />
+      <Tab.Screen name="Daily Report" component={DailyReportScreen} />
     </Tab.Navigator>
   );
 }

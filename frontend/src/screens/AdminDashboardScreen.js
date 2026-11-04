@@ -52,7 +52,7 @@ export default function AdminDashboardScreen() {
       <View style={styles.header}>
         <View style={styles.headerTop}>
           <View>
-            <Text style={styles.headerTitle}>Admin Dashboard</Text>
+            <Text style={styles.headerTitle}>Manager Dashboard</Text>
             <Text style={styles.headerSubtitle}>Welcome, {user?.first_name || 'Admin'}</Text>
           </View>
           <TouchableOpacity onPress={logout} style={styles.logoutBtn}>
@@ -66,6 +66,11 @@ export default function AdminDashboardScreen() {
             <Text style={styles.statValue}>{dashboardData?.total_visits || 0}</Text>
           </View>
           <View style={styles.statCard}>
+            <Text style={styles.statLabel}>Follow-ups Due</Text>
+            <Text style={styles.statValue}>{dashboardData?.follow_ups_due || 0}</Text>
+            <Text style={styles.statSub}>Today or overdue</Text>
+          </View>
+          <View style={styles.statCard}>
             <Text style={styles.statLabel}>Active MRs</Text>
             <Text style={styles.statValue}>{dashboardData?.active_mrs || 0}</Text>
             <Text style={styles.statSub}>(Clocked In Today)</Text>
@@ -74,7 +79,14 @@ export default function AdminDashboardScreen() {
       </View>
 
       <ScrollView style={styles.content} contentContainerStyle={isWeb ? styles.contentWeb : {}}>
-        <Text style={styles.sectionTitle}>Recent Daily Reports</Text>
+        <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Team activity</Text><TouchableOpacity onPress={fetchDashboard}><Text style={styles.refresh}>Refresh</Text></TouchableOpacity></View>
+        <View style={styles.teamCard}>
+          <Text style={styles.teamTitle}>Medical representatives</Text>
+          {(dashboardData?.representatives || []).length === 0 ? <Text style={styles.emptyText}>No representative profiles found.</Text> : dashboardData.representatives.map((rep) => (
+            <View key={rep.id} style={styles.repRow}><View style={styles.repAvatar}><Text style={styles.repInitial}>{(rep.first_name || 'M').charAt(0)}</Text></View><View style={{flex:1}}><Text style={styles.repName}>{rep.first_name} {rep.last_name}</Text><Text style={styles.repMeta}>{rep.employee_id || 'No employee ID'}{rep.region ? ` · ${rep.region}` : ''}</Text></View><Text style={styles.repStatus}>{rep.attendance_status === 'clocked_in' ? 'On shift' : rep.attendance_status === 'clocked_out' ? 'Shift ended' : 'Not started'}</Text></View>
+          ))}
+        </View>
+        <Text style={styles.sectionTitle}>Recent visit reports</Text>
         
         {(!dashboardData?.daily_reports || dashboardData.daily_reports.length === 0) ? (
           <Text style={styles.emptyText}>No reports to review.</Text>
@@ -148,14 +160,21 @@ const styles = StyleSheet.create({
   headerSubtitle: { color: '#e0f2fe', fontSize: 16, marginTop: 4 },
   logoutBtn: { backgroundColor: 'rgba(255,255,255,0.2)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8 },
   logoutText: { color: '#fff', fontWeight: 'bold' },
-  statsContainer: { flexDirection: 'row', marginTop: 25, gap: 15 },
-  statCard: { flex: 1, backgroundColor: 'rgba(255,255,255,0.15)', padding: 15, borderRadius: 16 },
+  statsContainer: { flexDirection: 'row', marginTop: 25, gap: 10, flexWrap: 'wrap' },
+  statCard: { flex: 1, minWidth: 95, backgroundColor: 'rgba(255,255,255,0.15)', padding: 15, borderRadius: 16 },
   statLabel: { color: '#e0f2fe', fontSize: 14, fontWeight: '600' },
   statValue: { color: '#ffffff', fontSize: 28, fontWeight: '800', marginTop: 5 },
   statSub: { color: '#bae6fd', fontSize: 11, marginTop: 2 },
   content: { flex: 1, padding: 20 },
   contentWeb: { alignSelf: 'center', width: '100%', maxWidth: 800 },
   sectionTitle: { fontSize: 20, fontWeight: '700', color: '#1e293b', marginBottom: 15, marginTop: 5 },
+  sectionHeader: { flexDirection:'row', justifyContent:'space-between', alignItems:'center' },
+  refresh: { color:'#0284c7', fontWeight:'700', marginBottom:15 },
+  teamCard: { backgroundColor:'#fff', padding:18, borderRadius:16, marginBottom:22, elevation:2 },
+  teamTitle: { fontSize:16, fontWeight:'800', color:'#1e293b', marginBottom:8 },
+  repRow: { flexDirection:'row', alignItems:'center', paddingVertical:12, borderBottomWidth:1, borderBottomColor:'#f1f5f9', gap:12 },
+  repAvatar:{width:40,height:40,borderRadius:20,backgroundColor:'#e0f2fe',alignItems:'center',justifyContent:'center'},
+  repInitial:{fontSize:17,fontWeight:'800',color:'#0284c7'}, repName:{fontWeight:'700',color:'#1e293b'}, repMeta:{color:'#64748b',fontSize:12,marginTop:3}, repStatus:{color:'#0284c7',fontSize:12,fontWeight:'700'},
   emptyText: { color: '#64748b', textAlign: 'center', marginTop: 40 },
   reportCard: { backgroundColor: '#fff', padding: 20, borderRadius: 16, marginBottom: 15, elevation: 3 },
   reportHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
