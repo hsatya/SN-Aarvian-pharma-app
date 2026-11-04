@@ -158,6 +158,48 @@ app.post('/api/visits', async (req, res) => {
   }
 });
 
+// Follow-ups due today or overdue for an MR.
+app.get('/api/follow-ups', async (req, res) => {
+  if (!supabase) return res.status(500).json({ error: 'Supabase client not initialized.' });
+  try {
+    const { mr_id, date } = req.query;
+    if (!mr_id) return res.status(400).json({ error: 'mr_id is required' });
+    const today = date || new Date().toISOString().slice(0, 10);
+    const { data, error } = await supabase.from('visits').select(`id, visit_date, follow_up_date, follow_up_notes, follow_up_completed, notes, doctors:doctor_id (first_name, last_name, specialization, phone)`).eq('mr_id', mr_id).eq('follow_up_completed', false).not('follow_up_date', 'is', null).lte('follow_up_date', today).order('follow_up_date', { ascending: true });
+    if (error) throw error;
+    res.json(data || []);
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.post('/api/follow-ups/:id/complete', async (req, res) => {
+  if (!supabase) return res.status(500).json({ error: 'Supabase client not initialized.' });
+  try {
+    const { data, error } = await supabase.from('visits').update({ follow_up_completed: true }).eq('id', req.params.id).select('id, follow_up_completed').single();
+    if (error) throw error;
+    res.json(data);
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// MR daily activity summary, including visits and attendance.
+app.get('/api/reports/daily', async (req, res) => {
+  if (!supabase) return res.status(500).json({ error: 'Supabase client not initialized.' });
+  try {
+    const { mr_id } = req.query;
+    const date = req.query.date || new Date().toISOString().slice(0, 10);
+    if (!mr_id) return res.status(400).json({ error: 'mr_id is required' });
+    const start = `${date}T00:00:00.000Z`, end = `${date}T23:59:59.999Z`;
+    const [visitsResult, attendanceResult, plansResult] = await Promise.all([
+      supabase.from('visits').select('*, doctors:doctor_id (first_name, last_name, specialization)').eq('mr_id', mr_id).gte('visit_date', start).lte('visit_date', end).order('visit_date'),
+      supabase.from('attendance').select('*').eq('mr_id', mr_id).eq('date', date).maybeSingle(),
+      supabase.from('tour_plans').select('id', { count: 'exact', head: true }).eq('mr_id', mr_id).eq('date', date)
+    ]);
+    if (visitsResult.error) throw visitsResult.error;
+    if (attendanceResult.error) throw attendanceResult.error;
+    if (plansResult.error) throw plansResult.error;
+    res.json({ date, attendance: attendanceResult.data, planned_visits: plansResult.count || 0, completed_visits: visitsResult.data.length, visits: visitsResult.data });
+  } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
 // --- ATTENDANCE ENDPOINTS ---
 app.post('/api/attendance/clock-in', async (req, res) => {
   if (!supabase) return res.status(500).json({ error: 'Supabase client not initialized.' });
@@ -295,10 +337,22 @@ app.get('/api/admin/dashboard', async (req, res) => {
       .order('visit_date', { ascending: false })
       .limit(20);
 
+    if (vError) throw vError;
+    if (aError) throw aError;
+    if (rError) throw rError;
+    const { count: followUpsDue, error: fError } = await supabase.from('visits').select('*', { count: 'exact', head: true }).eq('follow_up_completed', false).not('follow_up_date', 'is', null).lte('follow_up_date', date);
+    if (fError) throw fError;
+    const { data: representatives, error: pError } = await supabase.from('profiles').select('id, first_name, last_name, employee_id, region').eq('role', 'mr');
+    if (pError) throw pError;
+    const { data: attendanceToday, error: tError } = await supabase.from('attendance').select('mr_id, status').eq('date', date);
+    if (tError) throw tError;
+    const attendanceByMr = Object.fromEntries((attendanceToday || []).map((row) => [row.mr_id, row.status]));
     res.json({
       total_visits: totalVisits || 0,
       active_mrs: activeMRs || 0,
-      daily_reports: reports || []
+      daily_reports: reports || [],
+      follow_ups_due: followUpsDue || 0,
+      representatives: (representatives || []).map((rep) => ({ ...rep, attendance_status: attendanceByMr[rep.id] || 'not_started' }))
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
