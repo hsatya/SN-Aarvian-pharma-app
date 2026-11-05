@@ -7,6 +7,9 @@ import { AuthContext } from '../context/AuthContext';
 export default function AdminDashboardScreen() {
   const [dashboardData, setDashboardData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [brief, setBrief] = useState('');
+  const [briefLoading, setBriefLoading] = useState(false);
+  const [briefError, setBriefError] = useState('');
   const { logout, user } = useContext(AuthContext);
   const { width } = useWindowDimensions();
   const isWeb = width > 768;
@@ -38,6 +41,19 @@ export default function AdminDashboardScreen() {
     }
   };
 
+  const generateBrief = async () => {
+    setBriefLoading(true);
+    setBriefError('');
+    try {
+      const response = await axios.post(`${API_BASE_URL}/api/admin/ai-brief`);
+      setBrief(response.data.brief);
+    } catch (error) {
+      setBriefError(error.response?.data?.error || 'Could not generate the manager brief.');
+    } finally {
+      setBriefLoading(false);
+    }
+  };
+
   if (loading) {
     return (
       <View style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
@@ -45,6 +61,13 @@ export default function AdminDashboardScreen() {
       </View>
     );
   }
+
+  const weeklyActivity = dashboardData?.weekly_activity || [];
+  const repActivity = dashboardData?.rep_activity || [];
+  const weeklyStatuses = dashboardData?.weekly_statuses || {};
+  const maxDailyVisits = Math.max(1, ...weeklyActivity.map((item) => item.visits));
+  const maxRepVisits = Math.max(1, ...repActivity.map((item) => item.visits));
+  const maxStatusCount = Math.max(1, ...Object.values(weeklyStatuses));
 
   return (
     <View style={styles.container}>
@@ -79,6 +102,41 @@ export default function AdminDashboardScreen() {
       </View>
 
       <ScrollView style={styles.content} contentContainerStyle={isWeb ? styles.contentWeb : {}}>
+        <Text style={styles.sectionTitle}>Activity trends · last 7 days</Text>
+        <View style={styles.chartCard}>
+          <Text style={styles.chartTitle}>Visits by day</Text>
+          {weeklyActivity.length ? <View style={styles.dailyChart}>{weeklyActivity.map((item) => (
+            <View key={item.day} style={styles.dayColumn}>
+              <Text style={styles.barValue}>{item.visits}</Text>
+              <View style={styles.dailyTrack}><View style={[styles.dailyFill, { height: `${Math.max(5, (item.visits / maxDailyVisits) * 100)}%` }]} /></View>
+              <Text style={styles.dayLabel}>{new Date(`${item.day}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short' })}</Text>
+            </View>
+          ))}</View> : <Text style={styles.chartEmpty}>No visits in this period.</Text>}
+        </View>
+        <View style={styles.chartGrid}>
+          <View style={[styles.chartCard, styles.chartHalf]}>
+            <Text style={styles.chartTitle}>Visits by representative</Text>
+            {repActivity.length ? repActivity.map((item) => <View key={item.id} style={styles.horizontalRow}>
+              <Text style={styles.horizontalLabel} numberOfLines={1}>{item.name}</Text>
+              <View style={styles.horizontalTrack}><View style={[styles.horizontalFill, { width: `${(item.visits / maxRepVisits) * 100}%` }]} /></View>
+              <Text style={styles.horizontalValue}>{item.visits}</Text>
+            </View>) : <Text style={styles.chartEmpty}>No visits in this period.</Text>}
+          </View>
+          <View style={[styles.chartCard, styles.chartHalf]}>
+            <Text style={styles.chartTitle}>Visit report status</Text>
+            {[['Completed', weeklyStatuses.completed || 0, '#0ea5e9'], ['Approved', weeklyStatuses.approved || 0, '#10b981'], ['Rejected', weeklyStatuses.rejected || 0, '#ef4444']].map(([label, value, color]) => <View key={label} style={styles.horizontalRow}>
+              <Text style={styles.statusLabel}>{label}</Text><View style={styles.horizontalTrack}><View style={[styles.horizontalFill, { width: `${(value / maxStatusCount) * 100}%`, backgroundColor: color }]} /></View><Text style={styles.horizontalValue}>{value}</Text>
+            </View>)}
+          </View>
+        </View>
+
+        <View style={styles.aiCard}>
+          <View style={styles.aiHeading}><View><Text style={styles.aiTitle}>AI manager brief</Text><Text style={styles.aiSub}>A short summary of aggregate activity for the last 7 days</Text></View><TouchableOpacity style={styles.aiButton} onPress={generateBrief} disabled={briefLoading}><Text style={styles.aiButtonText}>{briefLoading ? 'Working…' : brief ? 'Refresh brief' : 'Generate brief'}</Text></TouchableOpacity></View>
+          {briefLoading ? <ActivityIndicator color="#0284c7" style={{ marginTop: 18 }} /> : brief ? <Text style={styles.aiBrief}>{brief}</Text> : <Text style={styles.aiHint}>Generate an on-demand summary and a suggested manager action.</Text>}
+          {!!briefError && <Text style={styles.aiError}>{briefError}</Text>}
+          <Text style={styles.aiPrivacy}>Uses Google Gemini free tier. Only aggregate counts are sent; free-tier prompts may be used by Google to improve its products.</Text>
+        </View>
+
         <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Team activity</Text><TouchableOpacity onPress={fetchDashboard}><Text style={styles.refresh}>Refresh</Text></TouchableOpacity></View>
         <View style={styles.teamCard}>
           <Text style={styles.teamTitle}>Medical representatives</Text>
@@ -167,6 +225,33 @@ const styles = StyleSheet.create({
   statSub: { color: '#bae6fd', fontSize: 11, marginTop: 2 },
   content: { flex: 1, padding: 20 },
   contentWeb: { alignSelf: 'center', width: '100%', maxWidth: 800 },
+  chartCard:{backgroundColor:'#fff',padding:18,borderRadius:16,marginBottom:14,elevation:2},
+  chartTitle:{fontSize:16,fontWeight:'800',color:'#1e293b',marginBottom:16},
+  dailyChart:{height:150,flexDirection:'row',alignItems:'stretch',justifyContent:'space-around',gap:8},
+  dayColumn:{flex:1,alignItems:'center',justifyContent:'flex-end'},
+  barValue:{fontSize:11,color:'#64748b',marginBottom:5},
+  dailyTrack:{height:105,width:'75%',justifyContent:'flex-end',backgroundColor:'#f1f5f9',borderRadius:7,overflow:'hidden'},
+  dailyFill:{width:'100%',backgroundColor:'#0ea5e9',borderRadius:7,minHeight:4},
+  dayLabel:{fontSize:11,color:'#64748b',marginTop:7},
+  chartGrid:{flexDirection:'row',gap:14,flexWrap:'wrap'},
+  chartHalf:{flexGrow:1,flexBasis:300},
+  horizontalRow:{flexDirection:'row',alignItems:'center',gap:8,marginBottom:13},
+  horizontalLabel:{width:95,fontSize:12,color:'#475569'},
+  statusLabel:{width:68,fontSize:12,color:'#475569'},
+  horizontalTrack:{flex:1,height:10,backgroundColor:'#f1f5f9',borderRadius:8,overflow:'hidden'},
+  horizontalFill:{height:'100%',backgroundColor:'#0ea5e9',borderRadius:8,minWidth:3},
+  horizontalValue:{width:20,textAlign:'right',fontSize:12,fontWeight:'700',color:'#334155'},
+  chartEmpty:{color:'#64748b',fontSize:13},
+  aiCard:{backgroundColor:'#eff6ff',padding:18,borderRadius:16,marginBottom:24,borderWidth:1,borderColor:'#bfdbfe'},
+  aiHeading:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'},
+  aiTitle:{fontSize:18,fontWeight:'800',color:'#1e3a8a'},
+  aiSub:{fontSize:12,color:'#475569',marginTop:4},
+  aiButton:{backgroundColor:'#2563eb',paddingHorizontal:14,paddingVertical:10,borderRadius:10},
+  aiButtonText:{color:'#fff',fontSize:12,fontWeight:'800'},
+  aiBrief:{fontSize:14,lineHeight:22,color:'#1e293b',marginTop:16,whiteSpace:'pre-wrap'},
+  aiHint:{fontSize:13,color:'#475569',marginTop:14},
+  aiError:{fontSize:13,color:'#b91c1c',marginTop:12},
+  aiPrivacy:{fontSize:11,lineHeight:16,color:'#64748b',marginTop:14},
   sectionTitle: { fontSize: 20, fontWeight: '700', color: '#1e293b', marginBottom: 15, marginTop: 5 },
   sectionHeader: { flexDirection:'row', justifyContent:'space-between', alignItems:'center' },
   refresh: { color:'#0284c7', fontWeight:'700', marginBottom:15 },
