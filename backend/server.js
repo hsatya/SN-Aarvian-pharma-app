@@ -347,16 +347,81 @@ app.get('/api/admin/dashboard', async (req, res) => {
     const { data: attendanceToday, error: tError } = await supabase.from('attendance').select('mr_id, status').eq('date', date);
     if (tError) throw tError;
     const attendanceByMr = Object.fromEntries((attendanceToday || []).map((row) => [row.mr_id, row.status]));
+    const weekStart = new Date(`${date}T00:00:00.000Z`);
+    weekStart.setUTCDate(weekStart.getUTCDate() - 6);
+    const weekStartDate = weekStart.toISOString().slice(0, 10);
+    const { data: weekVisits, error: wError } = await supabase.from('visits')
+      .select('mr_id, visit_date, status, profiles:mr_id (first_name, last_name)')
+      .gte('visit_date', `${weekStartDate}T00:00:00.000Z`)
+      .lte('visit_date', `${date}T23:59:59.999Z`);
+    if (wError) throw wError;
+    const dailyCounts = Object.fromEntries(Array.from({ length: 7 }, (_, index) => {
+      const day = new Date(`${weekStartDate}T00:00:00.000Z`);
+      day.setUTCDate(day.getUTCDate() + index);
+      return [day.toISOString().slice(0, 10), 0];
+    }));
+    const repCounts = {};
+    const statusCounts = { completed: 0, approved: 0, rejected: 0 };
+    for (const visit of weekVisits || []) {
+      const day = visit.visit_date.slice(0, 10);
+      if (dailyCounts[day] !== undefined) dailyCounts[day] += 1;
+      const rep = repCounts[visit.mr_id] || { id: visit.mr_id, name: `${visit.profiles?.first_name || 'MR'} ${visit.profiles?.last_name || ''}`.trim(), visits: 0 };
+      rep.visits += 1;
+      repCounts[visit.mr_id] = rep;
+      if (statusCounts[visit.status] !== undefined) statusCounts[visit.status] += 1;
+    }
     res.json({
       total_visits: totalVisits || 0,
       active_mrs: activeMRs || 0,
       daily_reports: reports || [],
       follow_ups_due: followUpsDue || 0,
-      representatives: (representatives || []).map((rep) => ({ ...rep, attendance_status: attendanceByMr[rep.id] || 'not_started' }))
+      representatives: (representatives || []).map((rep) => ({ ...rep, attendance_status: attendanceByMr[rep.id] || 'not_started' })),
+      weekly_activity: Object.entries(dailyCounts).map(([day, visits]) => ({ day, visits })),
+      rep_activity: Object.values(repCounts).sort((a, b) => b.visits - a.visits).slice(0, 8),
+      weekly_statuses: statusCounts
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+
+// Generate an AI brief from aggregate activity only; never send names or visit notes.
+app.post('/api/admin/ai-brief', async (req, res) => {
+  if (!supabase) return res.status(500).json({ error: 'Supabase client not initialized.' });
+  if (!process.env.GEMINI_API_KEY) return res.status(503).json({ error: 'AI is not configured. Add GEMINI_API_KEY to the backend environment.' });
+  try {
+    const date = new Date().toISOString().slice(0, 10);
+    const weekStart = new Date(`${date}T00:00:00.000Z`);
+    weekStart.setUTCDate(weekStart.getUTCDate() - 6);
+    const weekStartDate = weekStart.toISOString().slice(0, 10);
+    const [visitsResult, dueResult, activeResult] = await Promise.all([
+      supabase.from('visits').select('visit_date, status').gte('visit_date', `${weekStartDate}T00:00:00.000Z`).lte('visit_date', `${date}T23:59:59.999Z`),
+      supabase.from('visits').select('*', { count: 'exact', head: true }).eq('follow_up_completed', false).not('follow_up_date', 'is', null).lte('follow_up_date', date),
+      supabase.from('attendance').select('*', { count: 'exact', head: true }).eq('date', date).eq('status', 'clocked_in')
+    ]);
+    if (visitsResult.error) throw visitsResult.error;
+    if (dueResult.error) throw dueResult.error;
+    if (activeResult.error) throw activeResult.error;
+    const byDay = {};
+    const statuses = { completed: 0, approved: 0, rejected: 0 };
+    for (const visit of visitsResult.data || []) {
+      const day = visit.visit_date.slice(0, 10);
+      byDay[day] = (byDay[day] || 0) + 1;
+      if (statuses[visit.status] !== undefined) statuses[visit.status] += 1;
+    }
+    const metrics = { date, visits_last_7_days: (visitsResult.data || []).length, daily_visit_counts: byDay, statuses_last_7_days: statuses, follow_ups_due: dueResult.count || 0, reps_on_shift_today: activeResult.count || 0 };
+    const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents: [{ parts: [{ text: `Write a concise manager brief from these aggregate field-activity metrics. Give 2-3 factual observations and one practical follow-up action. Do not infer causes, rank individuals, or make compliance/medical claims. State when the data is insufficient.\n\n${JSON.stringify(metrics)}` }] }], generationConfig: { temperature: 0.2, maxOutputTokens: 300 } })
+    });
+    const result = await response.json();
+    if (!response.ok) return res.status(response.status === 429 ? 429 : 502).json({ error: result.error?.message || 'Gemini request failed.' });
+    const brief = result.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('').trim();
+    if (!brief) return res.status(502).json({ error: 'Gemini returned an empty brief.' });
+    res.json({ brief, model, metrics_date: date });
+  } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 app.post('/api/admin/visits/:id/status', async (req, res) => {
